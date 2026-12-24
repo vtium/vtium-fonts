@@ -7,7 +7,7 @@ Cullet Mono is vtium's outline version of the Terminus font, with Nerd Fonts' ic
 Run the build from the repository root:
 
 ```sh
-make cullet-mono
+make
 ```
 
 The build runs [FontForge](https://fontforge.org/), the font editor that runs the patcher, in a pinned container image when docker or podman works on the machine, and on the machine itself otherwise. See [Where FontForge runs](#where-fontforge-runs) for details. The build needs:
@@ -30,17 +30,17 @@ Each build first deletes what an earlier build wrote there. It refuses a folder 
 
 When a check fails, the build leaves the faces and `build.tsv` in the folder's `work/` subfolder, and it copies no notices. So a failed build never leaves faces that look finished.
 
-`make cullet-mono` is not a gate, because it needs FontForge or a container runtime, and the network.
+`make` is not a gate, because it needs FontForge or a container runtime, and the network.
 
 ## Where FontForge runs
 
 FontForge writes other bytes when its own build, its Python or its C library differs. So the faces match `pins.tsv` only when they come from the FontForge that made the pins, Arch Linux's FontForge 20251009-5. A machine's own FontForge moves with its distribution. On 2026-12-01 Arch's woff2 1.0.3 dropped `libwoff2enc.so.1.0.2`, which FontForge 20251009-5 links, so FontForge cannot start on an updated Arch machine. A pinned image keeps the build the same on every machine.
 
-`make cullet-mono` chooses where FontForge runs:
+`make` chooses where FontForge runs:
 
 - When `docker` or `podman` is on `PATH` and `docker info` or `podman info` succeeds, FontForge runs in the image. The build tries docker first.
 - Otherwise FontForge runs on the host, as before. A package build, such as makepkg or CI's Arch container, has no container runtime, so it takes this path.
-- `make cullet-mono CULLET_MONO_RUN=host` or `CULLET_MONO_RUN=container` forces one. `container` fails when no runtime answers.
+- `make RUN=host` or `RUN=container` forces one. `container` fails when no runtime answers.
 
 The tool takes the same choice as `--run auto|host|container`.
 
@@ -50,10 +50,10 @@ The tool takes the same choice as `--run auto|host|container`.
 
 **Nerd Fonts' image.** Nerd Fonts publishes the patcher in an image, [`nerdfonts/patcher`](https://hub.docker.com/r/nerdfonts/patcher), whose 4.27.3 release (digest `sha256:5afde49c2b29eb5628bcae0b5e814acc32d39335631228d6532455f9dbe02d3a`) holds FontForge 20251009 built from commit 3a960a4 with Python 3.14.7. Its faces hold the same tables as the pinned faces, byte for byte, but lay out four of them in another order, so their SHA-256s differ. The image is built on Alpine Linux, whose C library is musl. FontForge sorts the tables it writes with `qsort`, and gives the `BDF `, `EBDT`, `EBLC` and `PfEd` tables the same rank. Here glibc's `qsort` keeps those four in the order it gets them, which is their tags' order, and musl's `qsort` does not. So the build uses an Arch image, whose FontForge is the one that made the pins.
 
-**On GitHub.** GitHub's hosted Ubuntu runners have docker, which the runner's user may use without root, and no podman. A workflow step that runs `make cullet-mono` there takes the container path, and needs only Rust and curl on the runner:
+**On GitHub.** GitHub's hosted Ubuntu runners have docker, which the runner's user may use without root, and no podman. A workflow step that runs `make` there takes the container path, and needs only Rust and curl on the runner:
 
 ```yaml
-- run: make cullet-mono
+- run: make
 ```
 
 The image build reaches the archive each time a runner has no copy of the image. A workflow can keep `target/cullet-mono` in its cache, keyed by `pins.tsv`, `Containerfile` and `src/`, as `schedule.yml` does for its faces.
@@ -98,10 +98,10 @@ The build stops on a source whose size or SHA-256 differs from its pin, and remo
 
 ## Checking a build
 
-A build matches when both faces have the SHA-256 that `pins.tsv` pins. To check the faces that `make cullet-mono` built, without building them again, run:
+A build matches when both faces have the SHA-256 that `pins.tsv` pins. To check the faces that `make` built, without building them again, run:
 
 ```sh
-make cullet-mono-check
+make check-faces
 ```
 
 This runs every check of the faces above on the two faces in that folder. `sha256sum target/cullet-mono/*.ttf` shows the same SHA-256 values.

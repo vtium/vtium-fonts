@@ -30,9 +30,8 @@ mod sfnt;
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 mod stand_in;
 
-/// SHA-256 from vtium-font's own implementation, included by path so that
-/// this tool needs no crate and no dependency on the main workspace.
-#[path = "../../../crates/vtium-font/src/sha256.rs"]
+/// The same file as vtium-font's `src/sha256.rs`, which has more in it than
+/// this tool uses.
 #[allow(dead_code)]
 mod sha256;
 

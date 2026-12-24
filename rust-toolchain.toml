@@ -1,0 +1,5 @@
+# The toolchain the gates and CI run on. Cargo.toml's rust-version is the
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
