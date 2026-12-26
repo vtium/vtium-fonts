@@ -21,6 +21,8 @@ These are copies for vtium's tests. To use one of the fonts yourself, get it fro
 
 Most rows name a file that is copied whole, archives included, and have a dash in the last three columns. When vtium needs only one file of a large archive, or when other files in the archive are under a license that a release cannot carry, the row names that one file. `make test-fonts-files` then checks the archive against its pin, takes the file out, and checks the file against its own. Such an archive must be a `.zip` file.
 
+The folder [`kept/`](kept) holds a file whose site does not answer GitHub's machines. `make test-fonts-files` takes it from there and does not fetch it, and it checks the file against its row all the same. int10h.org sent a run there 235 bytes in place of the font pack, so `Px437_IBM_VGA_9x16.ttf` is there. Its license, CC BY-SA 4.0, is in [`licenses/`](licenses/Oldschool-PC-Fonts-LICENSE.txt).
+
 ## Files left out
 
 | File | Why |

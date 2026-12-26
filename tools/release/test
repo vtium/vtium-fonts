@@ -340,6 +340,21 @@ plant 's/the fonts (all)/*/'
 refuses "a member that is a pattern" "unzip cannot take a member named */face.ttf" "$files" table
 cp "$work/pins" test-fonts/pins.tsv
 
+# A kept file stands for its row, so neither it nor its archive is fetched.
+mkdir test-fonts/kept
+cp "$work/zip/the fonts (all)/face.ttf" test-fonts/kept/
+: > "$work/asked"
+passes "the fonts with a kept file" write
+printf 'a.ttf\nb.zip\n' | passes "a kept file is not fetched" diff - "$work/asked"
+passes "the kept file is in the release" cmp "$fonts/face.ttf" "$work/zip/the fonts (all)/face.ttf"
+passes "the check of a release with a kept file" "$files" check test-fonts "$fonts"
+printf 'one Face' > test-fonts/kept/face.ttf
+refuses "an altered kept file" "test-fonts/pins.tsv pins $member_sum" "$files" table
+rm test-fonts/kept/face.ttf
+echo stray > test-fonts/kept/stray.ttf
+refuses "a kept file that the table does not pin" "has no row for it" "$files" table
+rm -r test-fonts/kept
+
 # --- The files that a release carries
 
 published() { "$work/clone/tools/release/check" files "$@"; }
