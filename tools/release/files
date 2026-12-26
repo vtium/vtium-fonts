@@ -1,0 +1,233 @@
+#!/bin/sh
+# Writes the files of a release into a folder, and checks a folder of them.
+#
+#   files write cullet-mono DIR   build Cullet Mono from the commit HEAD names
+#   files check cullet-mono DIR   check those files against that commit
+#   files write test-fonts DIR    fetch the files that test-fonts/pins.tsv pins
+#   files check test-fonts DIR    check those files against the table
+#   files table                   check test-fonts/pins.tsv, with no network
+#
+# VERSION is the version in the names of Cullet Mono's files. The Makefile
+# sets it. docs/releasing.md lists the files of each release.
+set -eu
+export LC_ALL=C
+
+cd "$(dirname "$0")/../.."
+pins=test-fonts/pins.tsv
+
+die() {
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then echo "::error::$*"; else echo "files: $*" >&2; fi
+    exit 1
+}
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+size() { wc -c < "$1" | tr -d ' '; }
+sha256() { sha256sum < "$1" | cut -d ' ' -f 1; }
+
+# Makes DIR an empty folder. It removes what an earlier run wrote there, and
+# refuses a folder that holds anything else.
+empty() { # DIR
+    mkdir -p "$1"
+    if [ -f "$1/SHA256SUMS" ]; then
+        sed 's/^[0-9a-f]* [ *]//' "$1/SHA256SUMS" > "$work/old"
+        while read -r old; do rm -f -- "$1/$(basename -- "$old")"; done < "$work/old"
+        rm "$1/SHA256SUMS"
+    fi
+    [ -z "$(ls -A "$1")" ] || die "$1 holds files that this script did not write. Name a new or empty folder."
+}
+
+# Writes the SHA256SUMS of the files in DIR.
+seal() { # DIR
+    (cd "$1" && sha256sum -- *) > "$work/sums"
+    cp "$work/sums" "$1/SHA256SUMS"
+}
+
+# DIR holds the files that $work/expected lists and SHA256SUMS, and nothing
+# else. SHA256SUMS lists each of them once, with its SHA-256.
+sealed() { # DIR
+    [ -f "$1/SHA256SUMS" ] || die "$1 has no SHA256SUMS"
+    sort "$work/expected" > "$work/want"
+    find "$1" -mindepth 1 -maxdepth 1 ! -name SHA256SUMS -printf '%f\n' | sort > "$work/have"
+    diff "$work/want" "$work/have" > "$work/diff" ||
+        die "$1 does not hold the files of the release (< is missing, > is extra): $(grep '^[<>]' "$work/diff" | tr '\n' ' ')"
+    sed 's/^[0-9a-f]* [ *]//' "$1/SHA256SUMS" | sort > "$work/listed"
+    diff "$work/want" "$work/listed" > /dev/null || die "SHA256SUMS does not list exactly the files of the release"
+    (cd "$1" && sha256sum --check --strict --quiet SHA256SUMS) || die "A file differs from its SHA-256 in SHA256SUMS"
+}
+
+# FILE has the size and the SHA-256 that a pin gives it.
+pinned() { # FILE BYTES SHA256 TABLE
+    [ "$(size "$1")" = "$2" ] || die "$1 has $(size "$1") bytes, and $4 pins $2"
+    [ "$(sha256 "$1")" = "$3" ] || die "$1 has the SHA-256 $(sha256 "$1"), and $4 pins $3"
+}
+
+# --- Cullet Mono
+
+# The repository at HEAD as a tar archive, whose folder is named NAME.
+source_tar() { # NAME
+    git -c tar.umask=0022 archive --format=tar --prefix="$1/" HEAD
+}
+
+# Unpacks the source archive's tar file at $work/source.tar into
+# $work/source.
+unpack_source() {
+    mkdir "$work/source"
+    tar -xf "$work/source.tar" --strip-components=1 -C "$work/source"
+}
+
+cullet_mono_names() {
+    name=cullet-mono-${VERSION:?VERSION names no version}
+    faces='CulletMono-Regular.ttf CulletMono-Bold.ttf'
+}
+
+# The faces come from the source archive that the release holds, so a change
+# that is not committed cannot reach them. They are built in the image, where
+# build.tsv is the same on every machine.
+write_cullet_mono() { # DIR
+    cullet_mono_names
+    empty "$1"
+    source_tar "$name-source" > "$work/source.tar"
+    unpack_source
+    (
+        unset CARGO_TARGET_DIR MAKEFLAGS MFLAGS MAKELEVEL
+        make -C "$work/source" faces RUN=container
+    )
+    built=$work/source/target/cullet-mono
+
+    mkdir "$work/pack" "$work/pack/$name"
+    for face in $faces; do cp "$built/$face" "$work/pack/$name/"; done
+    cp -R "$built/notices" "$built/build.tsv" "$work/source/LICENSES/OFL-1.1.txt" "$work/pack/$name/"
+    # The order, the owner, the modes and the date would change from one
+    # machine or run to the next.
+    tar -C "$work/pack" --format=ustar --sort=name --owner=0 --group=0 --numeric-owner \
+        --mode='u=rwX,go=rX' --mtime="@$(git show -s --format=%ct HEAD)" -cf "$work/pack.tar" "$name"
+
+    for face in $faces; do install -m 644 "$built/$face" "$1/$face"; done
+    gzip -9n < "$work/pack.tar" > "$1/$name.tar.gz"
+    gzip -9n < "$work/source.tar" > "$1/$name-source.tar.gz"
+    seal "$1"
+    echo "Wrote the files of Cullet Mono $VERSION into $1."
+}
+
+check_cullet_mono() { # DIR
+    cullet_mono_names
+    # shellcheck disable=SC2086 # two names
+    printf '%s\n' $faces "$name.tar.gz" "$name-source.tar.gz" > "$work/expected"
+    sealed "$1"
+
+    source_tar "$name-source" > "$work/source.tar"
+    gzip -dc "$1/$name-source.tar.gz" | cmp -s - "$work/source.tar" ||
+        die "$name-source.tar.gz is not the source of the commit $(git rev-parse HEAD)"
+    unpack_source
+
+    # The archive holds what the source at that commit says it holds.
+    mkdir "$work/pack"
+    tar -xzf "$1/$name.tar.gz" -C "$work/pack"
+    pack=$work/pack/$name
+    (cd "$work/pack" && find . ! -type d) | sort > "$work/have"
+    {
+        # shellcheck disable=SC2086 # two names
+        printf "./$name/%s\n" $faces OFL-1.1.txt build.tsv
+        (cd "$work/source/cullet-mono" && find notices -type f) | sed "s|^|./$name/|"
+    } | sort > "$work/want"
+    diff "$work/want" "$work/have" > "$work/diff" ||
+        die "$name.tar.gz does not hold the files it should (< is missing, > is extra): $(grep '^[<>]' "$work/diff" | tr '\n' ' ')"
+    diff -r "$work/source/cullet-mono/notices" "$pack/notices" > /dev/null || die "A notice in $name.tar.gz differs from the source"
+    cmp -s "$work/source/LICENSES/OFL-1.1.txt" "$pack/OFL-1.1.txt" || die "OFL-1.1.txt in $name.tar.gz differs from the source"
+    # NOTICES.txt names each license text that goes with the font.
+    grep -oE '[A-Za-z0-9.-]+\.txt' "$pack/notices/NOTICES.txt" | sort -u > "$work/named"
+    while read -r text; do
+        [ -f "$pack/notices/$text" ] || die "NOTICES.txt names $text, and notices/ has no such file"
+    done < "$work/named"
+
+    grep -q '^run	image ' "$pack/build.tsv" || die "build.tsv does not say that the faces were built in the image"
+    for face in $faces; do
+        row=$(awk -F '\t' -v face="$face" '$1 == "face" && $2 == face { print $3, $4 }' "$work/source/cullet-mono/pins.tsv")
+        for file in "$1/$face" "$pack/$face"; do
+            pinned "$file" "${row% *}" "${row#* }" cullet-mono/pins.tsv
+        done
+        awk -F '\t' -v face="$face" -v sum="${row#* }" '$1 == "face" && $2 == face && $5 == sum { found = 1 } END { exit !found }' "$pack/build.tsv" ||
+            die "build.tsv does not name $face with the SHA-256 that cullet-mono/pins.tsv pins"
+    done
+    echo "$1 holds the files of Cullet Mono $VERSION, and both faces are the ones that cullet-mono/pins.tsv pins."
+}
+
+# --- The test fonts
+
+# The table is well formed, and each file has a license text and a notice.
+# The rows go to $work/rows. The names that a release adds to them, such as
+# NOTICES.txt, go to $work/beside.
+table() {
+    { echo NOTICES.txt; echo pins.tsv; ls test-fonts/licenses; } > "$work/beside"
+    grep -v '^#' "$pins" > "$work/rows" || die "$pins has no rows"
+    awk -F '\t' '
+        function bad(why) { print "line " NR " of the rows: " why; failed = 1; exit 1 }
+        NF != 5 { bad("it has " NF " fields, not 5") }
+        # GitHub changes other characters in the name of a file of a release.
+        $1 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { bad("the name " $1 " holds other characters than letters, digits, dots, - and _") }
+        $2 !~ /^[1-9][0-9]*$/ { bad("the size " $2 " is not a number") }
+        $3 !~ /^[0-9a-f]+$/ || length($3) != 64 { bad($3 " is not a SHA-256") }
+        $4 == "" { bad($1 " has no license") }
+        $5 !~ /^https:\/\/[^ ]+$/ { bad($5 " is not an https address") }
+        tolower($1) in name { bad("the name " $1 " is there twice") }
+        $3 in sum { bad($1 " and " sum[$3] " are the same file") }
+        { name[tolower($1)] = 1; sum[$3] = $1 }
+    ' "$work/rows" > "$work/why" || die "$pins, $(cat "$work/why")"
+    while IFS='	' read -r file bytes sum license url; do
+        ! grep -qxF -- "$file" "$work/beside" && [ "$file" != SHA256SUMS ] ||
+            die "$pins names $file, which is the name of another file of the release"
+        for text in $license; do
+            [ -s "test-fonts/licenses/$text.txt" ] || die "$file is under $text, and test-fonts/licenses/ has no $text.txt"
+        done
+        grep -qxF -- "$file" test-fonts/NOTICES.txt || die "test-fonts/NOTICES.txt has no entry for $file"
+    done < "$work/rows"
+}
+
+write_test_fonts() { # DIR
+    table
+    cache=${XDG_CACHE_HOME:-$HOME/.cache}/vtium/test-fonts
+    mkdir -p "$cache"
+    empty "$1"
+    while IFS='	' read -r file bytes sum license url; do
+        # Another file in the cache is an older one, so it is fetched again.
+        if [ ! -f "$cache/$file" ] || [ "$(sha256 "$cache/$file")" != "$sum" ]; then
+            echo "Fetching $url"
+            part=$cache/$file.$$.part
+            curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 1800 -o "$part" "$url" < /dev/null ||
+                { rm -f "$part"; die "curl cannot fetch $file from $url"; }
+            mv "$part" "$cache/$file"
+        fi
+        pinned "$cache/$file" "$bytes" "$sum" "$pins"
+    done < "$work/rows"
+    # Only a run that got every file writes into the folder.
+    while IFS='	' read -r file bytes sum license url; do
+        install -m 644 "$cache/$file" "$1/$file"
+    done < "$work/rows"
+    install -m 644 test-fonts/NOTICES.txt "$pins" test-fonts/licenses/* "$1/"
+    seal "$1"
+    echo "Wrote the test fonts into $1."
+}
+
+check_test_fonts() { # DIR
+    table
+    { cut -f 1 "$work/rows"; cat "$work/beside"; } > "$work/expected"
+    sealed "$1"
+    while IFS='	' read -r file bytes sum license url; do
+        pinned "$1/$file" "$bytes" "$sum" "$pins"
+    done < "$work/rows"
+    for file in test-fonts/NOTICES.txt "$pins" test-fonts/licenses/*; do
+        cmp -s "$file" "$1/$(basename "$file")" || die "$(basename "$file") differs from $file"
+    done
+    echo "$1 holds the $(wc -l < "$work/rows" | tr -d ' ') files that $pins pins, with their notices."
+}
+
+case $*,$# in
+    write\ cullet-mono\ *,3) write_cullet_mono "$3" ;;
+    check\ cullet-mono\ *,3) check_cullet_mono "$3" ;;
+    write\ test-fonts\ *,3) write_test_fonts "$3" ;;
+    check\ test-fonts\ *,3) check_test_fonts "$3" ;;
+    table,1) table && echo "$pins is well formed, and each file has a license and a notice." ;;
+    *) die "usage: files write|check cullet-mono|test-fonts DIR | table" ;;
+esac

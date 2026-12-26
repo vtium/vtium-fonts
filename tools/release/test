@@ -1,0 +1,275 @@
+#!/bin/sh
+# Tests tools/release/check and tools/release/files with a repository, keys
+# and programs of its own. It reads none of the user's git configuration,
+# builds no font and uses no network.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+export XDG_CACHE_HOME="$work/cache" GH_REPO=example/fonts VERSION=1.0.0
+unset GITHUB_ACTIONS RELEASE_DIR
+
+passes() { # CASE COMMAND...
+    case=$1 && shift
+    "$@" > "$work/log" 2>&1 || { echo "FAIL $case:"; cat "$work/log"; exit 1; }
+    echo "ok   $case"
+}
+refuses() { # CASE MESSAGE COMMAND...
+    case=$1 message=$2 && shift 2
+    if "$@" > "$work/log" 2>&1 || ! grep -qF -- "$message" "$work/log"; then
+        echo "FAIL $case is not refused with '$message':"
+        cat "$work/log"
+        exit 1
+    fi
+    echo "ok   refused: $case"
+}
+sum() { sha256sum < "$1" | cut -d ' ' -f 1; }
+seal() { (cd "$1" && rm -f SHA256SUMS && sha256sum -- * > "$work/sums" && mv "$work/sums" SHA256SUMS); }
+
+# --- A repository whose make faces writes two small files as the faces.
+git init -q -b main "$work/origin"
+cd "$work/origin"
+mkdir -p tools/release cullet-mono/notices LICENSES test-fonts/licenses
+cp "$here/check" "$here/files" tools/release/
+echo 1.0.0 > cullet-mono/VERSION
+echo 1 > test-fonts/VERSION
+echo 'The license of the icons is in icons-LICENSE.txt.' > cullet-mono/notices/NOTICES.txt
+echo icons > cullet-mono/notices/icons-LICENSE.txt
+echo ofl > LICENSES/OFL-1.1.txt
+printf 'regular' > cullet-mono/CulletMono-Regular
+printf 'bold' > cullet-mono/CulletMono-Bold
+for face in Regular Bold; do
+    printf 'face\tCulletMono-%s.ttf\t%s\t%s\tfontforge\n' "$face" "$(wc -c < cullet-mono/CulletMono-$face | tr -d ' ')" "$(sum cullet-mono/CulletMono-$face)"
+done > cullet-mono/pins.tsv
+cat > Makefile <<'EOF'
+out = target/cullet-mono
+faces:
+	mkdir -p $(out)
+	cp cullet-mono/CulletMono-Regular $(out)/CulletMono-Regular.ttf
+	cp cullet-mono/CulletMono-Bold $(out)/CulletMono-Bold.ttf
+	cp -R cullet-mono/notices $(out)/notices
+	printf 'run\timage test\n' > $(out)/build.tsv
+	awk '{ print "face\t" $$2 "\t" $$3 "\t2\t" $$4 }' cullet-mono/pins.tsv >> $(out)/build.tsv
+EOF
+echo ofl > test-fonts/licenses/OFL-1.1.txt
+printf 'a.ttf\nb.zip\n' > test-fonts/NOTICES.txt
+mkdir "$work/sites"
+printf 'font a' > "$work/sites/a.ttf"
+printf 'archive b' > "$work/sites/b.zip"
+row() { # FILE SHA256
+    printf '%s\t%s\t%s\tOFL-1.1\thttps://example.com/%s\n' "$1" "$(wc -c < "$work/sites/$1" | tr -d ' ')" "$2" "$1"
+}
+{ echo '# comment'; row a.ttf "$(sum "$work/sites/a.ttf")"; row b.zip "$(sum "$work/sites/b.zip")"; } > test-fonts/pins.tsv
+git add .
+git commit -q -m fonts
+good=$(git rev-parse HEAD)
+git commit -q --allow-empty -m newest
+newest=$(git rev-parse HEAD)
+git switch -q -c side
+git commit -q --allow-empty -m side
+side=$(git rev-parse HEAD)
+git switch -q main
+
+# --- The tag
+
+for key in maintainer other; do
+    ssh-keygen -q -t ed25519 -N '' -C "$key" -f "$work/$key"
+done
+git clone -q "$work/origin" "$work/clone"
+echo "test@example.com namespaces=\"git\" $(cat "$work/maintainer.pub")" > "$work/clone/tools/release/allowed_signers"
+sign() { # KEY TAG COMMIT
+    git -c gpg.format=ssh -c user.signingkey="$work/$1" tag -f -s -m "$2" "$2" "$3" > "$work/log"
+}
+tag() { (cd "$work/clone" && tools/release/check tag "$@"); }
+
+sign maintainer cullet-mono-v1.0.0 "$good"
+passes "a signed tag of main at the version" tag cullet-mono-v1.0.0 "$good"
+sign maintainer test-fonts-v1 "$good"
+passes "a signed tag of the test fonts" tag test-fonts-v1 "$good"
+refuses "a tag that moved after the run started" "does not name the commit" tag cullet-mono-v1.0.0 "$newest"
+git update-ref refs/tags/cullet-mono-v1.0.1 "$(git rev-parse cullet-mono-v1.0.0)"
+refuses "a signed tag under another name" "holds a tag of another name" tag cullet-mono-v1.0.1 "$good"
+sign maintainer cullet-mono-v1.0.1 "$good"
+refuses "a tag of another version" "does not match the version 1.0.0" tag cullet-mono-v1.0.1 "$good"
+sign maintainer v1.0.0 "$good"
+refuses "a tag that names no font" "names no release" tag v1.0.0 "$good"
+refuses "a tag that origin does not hold" "origin has no tag" tag cullet-mono-v3.0.0 "$good"
+sign other cullet-mono-v1.0.0 "$good"
+refuses "a tag signed with another key" "The maintainer's key did not sign" tag cullet-mono-v1.0.0 "$good"
+git tag -f -a -m cullet-mono-v1.0.0 cullet-mono-v1.0.0 "$good" > "$work/log"
+refuses "an unsigned tag" "The maintainer's key did not sign" tag cullet-mono-v1.0.0 "$good"
+git tag -f cullet-mono-v1.0.0 "$good" > "$work/log"
+refuses "a lightweight tag" "not an annotated tag" tag cullet-mono-v1.0.0 "$good"
+sign maintainer cullet-mono-v1.0.0 "$side"
+refuses "a commit that is not on main" "is not on main" tag cullet-mono-v1.0.0 "$side"
+
+# --- The files of Cullet Mono
+
+files=$work/origin/tools/release/files
+release=$work/release
+passes "the files of Cullet Mono" "$files" write cullet-mono "$release"
+passes "their check" "$files" check cullet-mono "$release"
+cp -R "$release" "$work/first"
+echo 'not committed' >> cullet-mono/CulletMono-Regular
+sleep 1
+passes "the same files again, beside a change that is not committed" "$files" write cullet-mono "$release"
+passes "both runs write the same bytes" diff -r "$work/first" "$release"
+git checkout -q cullet-mono/CulletMono-Regular
+
+defect() { # makes $work/bad a copy of the good files
+    rm -rf "$work/bad" "$work/pack"
+    cp -R "$work/first" "$work/bad"
+    mkdir "$work/pack"
+    tar -xzf "$work/bad/cullet-mono-1.0.0.tar.gz" -C "$work/pack"
+    pack=$work/pack/cullet-mono-1.0.0
+}
+repack() {
+    tar -czf "$work/bad/cullet-mono-1.0.0.tar.gz" -C "$work/pack" cullet-mono-1.0.0
+    seal "$work/bad"
+}
+bad() { "$files" check cullet-mono "$work/bad"; }
+
+defect; printf 'regulaR' > "$work/bad/CulletMono-Regular.ttf"
+refuses "an altered face" "differs from its SHA-256 in SHA256SUMS" bad
+seal "$work/bad"
+refuses "an altered face that SHA256SUMS lists" "cullet-mono/pins.tsv pins $(sum cullet-mono/CulletMono-Regular)" bad
+defect; printf 'bolD' > "$pack/CulletMono-Bold.ttf"; repack
+refuses "an altered face in the archive" "cullet-mono/pins.tsv pins $(sum cullet-mono/CulletMono-Bold)" bad
+defect; rm "$pack/notices/icons-LICENSE.txt"; repack
+refuses "a missing notice" "does not hold the files it should (< is missing, > is extra): < ./cullet-mono-1.0.0/notices/icons-LICENSE.txt" bad
+defect; echo other > "$pack/notices/icons-LICENSE.txt"; repack
+refuses "an altered notice" "A notice in cullet-mono-1.0.0.tar.gz differs" bad
+defect; echo other > "$pack/OFL-1.1.txt"; repack
+refuses "an altered license" "OFL-1.1.txt in cullet-mono-1.0.0.tar.gz differs" bad
+defect; sed -i 's/^run.*/run\thost/' "$pack/build.tsv"; repack
+refuses "faces that were built outside the image" "were built in the image" bad
+defect; sed -i '/Bold/d' "$pack/build.tsv"; repack
+refuses "a build record that lacks a face" "build.tsv does not name CulletMono-Bold.ttf" bad
+defect; git archive --prefix=cullet-mono-1.0.0-source/ side | gzip > "$work/bad/cullet-mono-1.0.0-source.tar.gz"; seal "$work/bad"
+refuses "the source of another commit" "is not the source of the commit $newest" bad
+defect; rm "$work/bad/CulletMono-Bold.ttf"; seal "$work/bad"
+refuses "a missing file" "< CulletMono-Bold.ttf" bad
+defect; echo extra > "$work/bad/extra"; seal "$work/bad"
+refuses "an extra file" "> extra" bad
+defect; rm "$work/bad/SHA256SUMS"
+refuses "no SHA256SUMS" "has no SHA256SUMS" bad
+defect; sed -i /Bold/d "$work/bad/SHA256SUMS"
+refuses "a file that SHA256SUMS does not list" "does not list exactly the files" bad
+refuses "files of another version" "< cullet-mono-1.0.1.tar.gz" env VERSION=1.0.1 "$files" check cullet-mono "$release"
+mkdir "$work/mine"; echo mine > "$work/mine/file"
+refuses "a folder that holds other files" "Name a new or empty folder" "$files" write cullet-mono "$work/mine"
+passes "it keeps those files" test -f "$work/mine/file"
+
+git switch -q -c gone
+git rm -q cullet-mono/notices/icons-LICENSE.txt
+git commit -q -m "a notice is gone"
+passes "files without a notice that NOTICES.txt names" "$files" write cullet-mono "$work/gone"
+refuses "a notice that the repository lacks" "NOTICES.txt names icons-LICENSE.txt" "$files" check cullet-mono "$work/gone"
+git switch -q main
+
+# --- The test fonts, from a curl that reads $work/sites
+
+mkdir "$work/bin"
+cat > "$work/bin/curl" <<EOF
+#!/bin/sh
+while [ \$# -gt 1 ]; do [ "\$1" != -o ] || out=\$2; shift; done
+cp "$work/sites/\$(basename "\$1")" "\$out"
+EOF
+# A gh whose release is the folder $work/published, and which has an
+# attestation for each file that $work/attested names, from one tag and commit.
+cat > "$work/bin/gh" <<EOF
+#!/bin/sh
+case "\$1 \$2" in
+    'release view') cat "$work/prerelease" ;;
+    'release download') cp "$work/published/"* "\$5" ;;
+    'attestation verify')
+        case "\$*" in
+            *"--repo example/fonts --signer-workflow example/fonts/.github/workflows/release-vendor.yml --source-ref refs/tags/\$(cat "$work/source") --deny-self-hosted-runners"*) ;;
+            *) echo "no attestation from \$*"; exit 1 ;;
+        esac
+        grep -qxF "\$3" "$work/attested" ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod +x "$work/bin/curl" "$work/bin/gh"
+PATH=$work/bin:$PATH
+
+fonts=$work/fonts
+write() { rm -rf "$work/cache"; "$files" write test-fonts "$fonts"; }
+passes "the table of the test fonts" "$files" table
+passes "the test fonts" write
+passes "their check" "$files" check test-fonts "$fonts"
+echo older > "$work/cache/vtium/test-fonts/a.ttf"
+passes "an older file in the cache is fetched again" "$files" write test-fonts "$fonts"
+printf 'font A' > "$fonts/a.ttf"; seal "$fonts"
+refuses "an altered font" "test-fonts/pins.tsv pins" "$files" check test-fonts "$fonts"
+passes "the fonts again" write
+echo other > "$fonts/OFL-1.1.txt"; seal "$fonts"
+refuses "an altered license text" "OFL-1.1.txt differs" "$files" check test-fonts "$fonts"
+mv "$work/sites/a.ttf" "$work/a.ttf"
+refuses "a site that does not answer" "curl cannot fetch a.ttf" write
+mv "$work/a.ttf" "$work/sites/a.ttf"
+
+cp test-fonts/pins.tsv "$work/pins"
+plant() { sed "$1" "$work/pins" > test-fonts/pins.tsv; }
+other=$(echo other | sha256sum | cut -d ' ' -f 1)
+plant "s/$(sum "$work/sites/b.zip")/$other/"
+refuses "a wrong hash in the table" "pins $other" write
+plant 's/^a.ttf	6/a.ttf	7/'
+refuses "a wrong size in the table" "pins 7" write
+plant 's/^a.ttf	6/a.ttf	six/'
+refuses "a size that is not a number" "the size six is not a number" "$files" table
+plant 's/	OFL-1.1//'
+refuses "a row that lacks a field" "it has 4 fields, not 5" "$files" table
+plant '/^#/!d'
+refuses "a table with no rows" "has no rows" "$files" table
+plant 's/^b.zip/A.ttf/'
+refuses "a name that is there twice" "the name A.ttf is there twice" "$files" table
+plant "s/$(sum "$work/sites/b.zip")/$(sum "$work/sites/a.ttf")/"
+refuses "one file under two names" "b.zip and a.ttf are the same file" "$files" table
+plant 's/^b.zip/b (1).zip/'
+refuses "a name that GitHub changes" "holds other characters" "$files" table
+plant 's/https:/http:/'
+refuses "an address without https" "is not an https address" "$files" table
+plant 's/OFL-1.1/MIT/'
+refuses "a license with no text" "has no MIT.txt" "$files" table
+plant 's/^b.zip/c.zip/'
+refuses "a font with no notice" "has no entry for c.zip" "$files" table
+plant 's/^b.zip/OFL-1.1.txt/'
+refuses "a font with the name of a license" "the name of another file of the release" "$files" table
+cp "$work/pins" test-fonts/pins.tsv
+
+# --- The files that a release carries
+
+published() { "$work/clone/tools/release/check" files "$@"; }
+cp -R "$work/first" "$work/published"
+(cd "$work/published" && ls) > "$work/attested"
+echo false > "$work/prerelease"
+echo "cullet-mono-v1.0.0 --source-digest $good" > "$work/source"
+passes "a release of Cullet Mono" published cullet-mono-v1.0.0 "$good"
+refuses "attestations of another commit" "has no attestation" published cullet-mono-v1.0.0 "$newest"
+grep -v Bold "$work/attested" > "$work/some" && mv "$work/some" "$work/attested"
+refuses "a file with no attestation" "CulletMono-Bold.ttf has no attestation" published cullet-mono-v1.0.0 "$good"
+mv "$work/published/SHA256SUMS" "$work/sums"
+refuses "a release with no SHA256SUMS" "has no SHA256SUMS" published cullet-mono-v1.0.0 "$good"
+mv "$work/sums" "$work/published/SHA256SUMS"
+mv "$work/published" "$work/away"
+refuses "a release that gh cannot download" "gh cannot download" published cullet-mono-v1.0.0 "$good"
+mv "$work/away" "$work/published"
+echo extra > "$work/published/extra"
+refuses "a file that SHA256SUMS does not list" "> extra" published cullet-mono-v1.0.0 "$good"
+rm "$work/published/extra"; echo x >> "$work/published/CulletMono-Bold.ttf"
+refuses "a file that differs from SHA256SUMS" "differs from its SHA256SUMS" published cullet-mono-v1.0.0 "$good"
+rm "$work/published/CulletMono-Bold.ttf"
+refuses "a file that the release lacks" "< CulletMono-Bold.ttf" published cullet-mono-v1.0.0 "$good"
+
+rm -rf "$work/published"
+write > "$work/log"
+cp -R "$fonts" "$work/published"
+(cd "$work/published" && ls) > "$work/attested"
+echo "test-fonts-v1 --source-digest $good" > "$work/source"
+refuses "test fonts that GitHub can show as the latest release" "is not a pre-release" published test-fonts-v1 "$good"
+echo true > "$work/prerelease"
+passes "a release of the test fonts" published test-fonts-v1 "$good"
