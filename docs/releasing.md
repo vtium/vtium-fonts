@@ -116,10 +116,15 @@ A site that offers a font is sometimes slow. So `make test-fonts-files` tries fo
    ```
 
    Go on only when it prints "The run passed." If it does not, `gh run view "$run" --log-failed` shows why.
-8. Read the draft and publish it. Published files cannot be replaced once immutable releases are on:
+8. Read the draft in the browser:
 
    ```sh
    gh release view "$tag" --web
+   ```
+
+9. Publish the draft. With immutable releases on, its files can no longer change after this:
+
+   ```sh
    gh release edit "$tag" --draft=false
    ```
 

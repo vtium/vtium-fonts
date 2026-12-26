@@ -176,6 +176,8 @@ defect; repack --mtime=@0
 refuses "another date in the archive" "a mode, a date, an owner or the order differs" bad
 defect; echo extra >> "$work/bad/cullet-mono-1.0.0.tar.gz"; seal "$work/bad"
 refuses "an archive with bytes after its end" "cullet-mono-1.0.0.tar.gz is damaged" bad
+defect; echo text | gzip > "$work/bad/cullet-mono-1.0.0.tar.gz"; seal "$work/bad"
+refuses "an archive that holds no tar file" "cullet-mono-1.0.0.tar.gz holds no tar file" bad
 defect; echo other >> "$work/bad/CulletMono-NOTICES.txt"; seal "$work/bad"
 refuses "an altered text of the notices" "CulletMono-NOTICES.txt differs from the notices" bad
 defect; rm "$work/bad/CulletMono-NOTICES.txt"; seal "$work/bad"
@@ -302,6 +304,10 @@ plant 's/^a.ttf	6/a.ttf	six/'
 refuses "a size that is not a number" "the size six is not a number" "$files" table
 plant 's/	OFL-1.1//'
 refuses "a row that lacks a field" "it has 7 fields, not 8" "$files" table
+plant 's/	OFL-1.1	/		/'
+refuses "a row with an empty license" "a.ttf has no license" "$files" table
+plant "s/$member_sum/abc/"
+refuses "a hash that is too short" "abc is not a SHA-256" "$files" table
 plant '/^#/!d'
 refuses "a table with no rows" "has no rows" "$files" table
 plant 's/^b.zip/A.ttf/'
