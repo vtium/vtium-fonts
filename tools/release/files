@@ -8,7 +8,9 @@
 #   files table                   check test-fonts/pins.tsv, with no network
 #
 # VERSION is the version in the names of Cullet Mono's files. The Makefile
-# sets it. docs/releasing.md lists the files of each release.
+# sets it. PATIENCE is how many seconds `write test-fonts` keeps trying to
+# fetch, 2400 when it is not set. docs/releasing.md lists the files of each
+# release.
 set -eu
 export LC_ALL=C
 
@@ -21,7 +23,8 @@ die() {
 }
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+part=
+trap 'rm -rf "$work"; [ -z "$part" ] || rm -f "$part"' EXIT
 
 size() { wc -c < "$1" | tr -d ' '; }
 sha256() { sha256sum < "$1" | cut -d ' ' -f 1; }
@@ -82,6 +85,31 @@ cullet_mono_names() {
     faces='CulletMono-Regular.ttf CulletMono-Bold.ttf'
 }
 
+# Writes the archive's tar file to $work/pack.tar: the faces in DIR, with the
+# notices, the license and the build record that $work/source holds.
+pack() { # DIR
+    mkdir "$work/pack" "$work/pack/$name"
+    for face in $faces; do cp "$1/$face" "$work/pack/$name/"; done
+    cp -R "$work/source/cullet-mono/notices" "$work/source/cullet-mono/build.tsv" \
+        "$work/source/LICENSES/OFL-1.1.txt" "$work/pack/$name/"
+    # The order, the owner, the modes and the date would change from one
+    # machine or run to the next.
+    tar -C "$work/pack" --format=ustar --sort=name --owner=0 --group=0 --numeric-owner \
+        --mode='u=rwX,go=rX' --mtime="@$(git show -s --format=%ct HEAD)" -cf "$work/pack.tar" "$name"
+}
+
+# The notices and every license text of $work/source as one text, for the
+# faces that a release offers without the archive.
+one_text() {
+    echo "This file belongs to CulletMono-Regular.ttf and CulletMono-Bold.ttf. Keep it with them when you pass them on. It holds the font's notices, NOTICES.txt, and after them each license text that the notices name, under the name of its file. The notices speak of these files as the other files in their folder. $name.tar.gz holds that folder."
+    for text in NOTICES.txt $(cd "$work/source/cullet-mono/notices" && find . -type f ! -name NOTICES.txt -printf '%P\n' | sort); do
+        printf '\n\n%s\n%s\n%s\n\n' '################################################################' "# $text" '################################################################'
+        # Some texts end their lines as Windows does, or begin with a byte
+        # order mark, which belongs only at the start of a file.
+        sed '1s/^\xef\xbb\xbf//; s/\r$//' "$work/source/cullet-mono/notices/$text"
+    done
+}
+
 # The faces come from the source archive that the release holds, so a change
 # that is not committed cannot reach them. They are built in the image, where
 # build.tsv is the same on every machine.
@@ -95,16 +123,12 @@ write_cullet_mono() { # DIR
         make -C "$work/source" faces RUN=container
     )
     built=$work/source/target/cullet-mono
+    diff "$work/source/cullet-mono/build.tsv" "$built/build.tsv" > "$work/diff" ||
+        die "The build's record is not the one in cullet-mono/build.tsv (< is the file, > is the build): $(grep '^[<>]' "$work/diff" | tr '\n' ' ')"
 
-    mkdir "$work/pack" "$work/pack/$name"
-    for face in $faces; do cp "$built/$face" "$work/pack/$name/"; done
-    cp -R "$built/notices" "$built/build.tsv" "$work/source/LICENSES/OFL-1.1.txt" "$work/pack/$name/"
-    # The order, the owner, the modes and the date would change from one
-    # machine or run to the next.
-    tar -C "$work/pack" --format=ustar --sort=name --owner=0 --group=0 --numeric-owner \
-        --mode='u=rwX,go=rX' --mtime="@$(git show -s --format=%ct HEAD)" -cf "$work/pack.tar" "$name"
-
+    pack "$built"
     for face in $faces; do install -m 644 "$built/$face" "$1/$face"; done
+    one_text > "$1/CulletMono-NOTICES.txt"
     gzip -9n < "$work/pack.tar" > "$1/$name.tar.gz"
     gzip -9n < "$work/source.tar" > "$1/$name-source.tar.gz"
     seal "$1"
@@ -114,43 +138,36 @@ write_cullet_mono() { # DIR
 check_cullet_mono() { # DIR
     cullet_mono_names
     # shellcheck disable=SC2086 # two names
-    printf '%s\n' $faces "$name.tar.gz" "$name-source.tar.gz" > "$work/expected"
+    printf '%s\n' $faces CulletMono-NOTICES.txt "$name.tar.gz" "$name-source.tar.gz" > "$work/expected"
     sealed "$1"
 
     source_tar "$name-source" > "$work/source.tar"
-    gzip -dc "$1/$name-source.tar.gz" | cmp -s - "$work/source.tar" ||
+    { gzip -dc "$1/$name-source.tar.gz" > "$work/have.tar" && cmp -s "$work/have.tar" "$work/source.tar"; } ||
         die "$name-source.tar.gz is not the source of the commit $(git rev-parse HEAD)"
     unpack_source
 
-    # The archive holds what the source at that commit says it holds.
-    mkdir "$work/pack"
-    tar -xzf "$1/$name.tar.gz" -C "$work/pack"
-    pack=$work/pack/$name
-    (cd "$work/pack" && find . ! -type d) | sort > "$work/have"
-    {
-        # shellcheck disable=SC2086 # two names
-        printf "./$name/%s\n" $faces OFL-1.1.txt build.tsv
-        (cd "$work/source/cullet-mono" && find notices -type f) | sed "s|^|./$name/|"
-    } | sort > "$work/want"
-    diff "$work/want" "$work/have" > "$work/diff" ||
-        die "$name.tar.gz does not hold the files it should (< is missing, > is extra): $(grep '^[<>]' "$work/diff" | tr '\n' ' ')"
-    diff -r "$work/source/cullet-mono/notices" "$pack/notices" > /dev/null || die "A notice in $name.tar.gz differs from the source"
-    cmp -s "$work/source/LICENSES/OFL-1.1.txt" "$pack/OFL-1.1.txt" || die "OFL-1.1.txt in $name.tar.gz differs from the source"
-    # NOTICES.txt names each license text that goes with the font.
-    grep -oE '[A-Za-z0-9.-]+\.txt' "$pack/notices/NOTICES.txt" | sort -u > "$work/named"
-    while read -r text; do
-        [ -f "$pack/notices/$text" ] || die "NOTICES.txt names $text, and notices/ has no such file"
-    done < "$work/named"
-
-    grep -q '^run	image ' "$pack/build.tsv" || die "build.tsv does not say that the faces were built in the image"
     for face in $faces; do
         row=$(awk -F '\t' -v face="$face" '$1 == "face" && $2 == face { print $3, $4 }' "$work/source/cullet-mono/pins.tsv")
-        for file in "$1/$face" "$pack/$face"; do
-            pinned "$file" "${row% *}" "${row#* }" cullet-mono/pins.tsv
-        done
-        awk -F '\t' -v face="$face" -v sum="${row#* }" '$1 == "face" && $2 == face && $5 == sum { found = 1 } END { exit !found }' "$pack/build.tsv" ||
-            die "build.tsv does not name $face with the SHA-256 that cullet-mono/pins.tsv pins"
+        pinned "$1/$face" "${row% *}" "${row#* }" cullet-mono/pins.tsv
     done
+    # NOTICES.txt names each license text that goes with the font.
+    grep -oE '[A-Za-z0-9.-]+\.txt' "$work/source/cullet-mono/notices/NOTICES.txt" | sort -u > "$work/named"
+    while read -r text; do
+        [ -f "$work/source/cullet-mono/notices/$text" ] || die "NOTICES.txt names $text, and notices/ has no such file"
+    done < "$work/named"
+    one_text | cmp -s - "$1/CulletMono-NOTICES.txt" || die "CulletMono-NOTICES.txt differs from the notices of the source"
+
+    # Packing the same files again gives the same tar file, so a comparison
+    # of the bytes covers every name, mode, date and folder too.
+    pack "$1"
+    gzip -dc "$1/$name.tar.gz" > "$work/have.tar" || die "$name.tar.gz is damaged"
+    if ! cmp -s "$work/pack.tar" "$work/have.tar"; then
+        mkdir "$work/found"
+        tar -xf "$work/have.tar" -C "$work/found" || die "$name.tar.gz holds no tar file"
+        why=$(cd "$work" && diff -rq pack found) &&
+            why="the files are the same, and a mode, a date, an owner or the order differs"
+        die "$name.tar.gz is not what the source and the faces give: $why"
+    fi
     echo "$1 holds the files of Cullet Mono $VERSION, and both faces are the ones that cullet-mono/pins.tsv pins."
 }
 
@@ -164,18 +181,26 @@ table() {
     grep -v '^#' "$pins" > "$work/rows" || die "$pins has no rows"
     awk -F '\t' '
         function bad(why) { print "line " NR " of the rows: " why; failed = 1; exit 1 }
-        NF != 5 { bad("it has " NF " fields, not 5") }
+        NF != 8 { bad("it has " NF " fields, not 8") }
         # GitHub changes other characters in the name of a file of a release.
         $1 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ { bad("the name " $1 " holds other characters than letters, digits, dots, - and _") }
         $2 !~ /^[1-9][0-9]*$/ { bad("the size " $2 " is not a number") }
         $3 !~ /^[0-9a-f]+$/ || length($3) != 64 { bad($3 " is not a SHA-256") }
         $4 == "" { bad($1 " has no license") }
         $5 !~ /^https:\/\/[^ ]+$/ { bad($5 " is not an https address") }
+        # A file that is not in an archive has a dash in the last three fields.
+        ($6 $7 $8) != "---" {
+            if ($5 !~ /[^\/]\.zip$/) bad($1 " is the member of an archive that is not a .zip file")
+            # unzip reads these characters as a pattern or an option.
+            if ($6 == "" || $6 ~ /^-|[][*?\\]/) bad("unzip cannot take a member named " $6)
+            if ($7 !~ /^[1-9][0-9]*$/) bad("the size " $7 " of the archive of " $1 " is not a number")
+            if ($8 !~ /^[0-9a-f]+$/ || length($8) != 64) bad($8 " is not a SHA-256")
+        }
         tolower($1) in name { bad("the name " $1 " is there twice") }
         $3 in sum { bad($1 " and " sum[$3] " are the same file") }
         { name[tolower($1)] = 1; sum[$3] = $1 }
     ' "$work/rows" > "$work/why" || die "$pins, $(cat "$work/why")"
-    while IFS='	' read -r file bytes sum license url; do
+    while IFS='	' read -r file bytes sum license _; do
         ! grep -qxF -- "$file" "$work/beside" && [ "$file" != SHA256SUMS ] ||
             die "$pins names $file, which is the name of another file of the release"
         for text in $license; do
@@ -185,28 +210,71 @@ table() {
     done < "$work/rows"
 }
 
+# Fetches each file that $work/downloads lists into the folder CACHE, unless
+# it is there. A line holds a path in CACHE, a size, a SHA-256 and an address.
+#
+# A server can hand out a connection that crawls, and minutes later the next
+# one is fast. So a round asks once for each file that is still missing, and
+# drops a connection that stays under a lowest speed for 30 seconds. Rounds
+# go on until PATIENCE seconds have passed, with a pause between two. Each
+# round halves the lowest speed, so a site that is only slow gets through.
+fetch() { # CACHE
+    deadline=$(($(date +%s) + ${PATIENCE:-2400}))
+    speed=100000 pause=30 first=yes
+    while :; do
+        : > "$work/missing"
+        while IFS='	' read -r file bytes sum url; do
+            # Another file in the cache is an older one, so it is fetched again.
+            if [ -f "$1/$file" ] && [ "$(sha256 "$1/$file")" = "$sum" ]; then continue; fi
+            left=$((deadline - $(date +%s)))
+            if [ "$left" -le 0 ] && [ -z "$first" ]; then
+                printf '%s\t%s\t%s\t%s\n' "$file" "$bytes" "$sum" "$url" >> "$work/missing"
+                continue
+            fi
+            [ "$left" -ge 60 ] || left=60
+            echo "Fetching $url"
+            part=$1/$file.$$.part
+            if code=$(curl -fsSL --speed-limit "$speed" --speed-time 30 --connect-timeout 30 --max-time "$left" \
+                --proto '=https' --proto-redir '=https' -w '%{http_code}' -o "$part" "$url" < /dev/null); then
+                pinned "$part" "$bytes" "$sum" "$pins"
+                mv "$part" "$1/$file"
+                continue
+            fi
+            rm -f "$part"
+            case $code in 404 | 410) die "The site has no file at $url (HTTP $code)" ;; esac
+            printf '%s\t%s\t%s\t%s\n' "$file" "$bytes" "$sum" "$url" >> "$work/missing"
+        done < "$work/downloads"
+        [ -s "$work/missing" ] || return 0
+        [ "$(date +%s)" -lt "$deadline" ] ||
+            die "curl cannot fetch these: $(cut -f 4 "$work/missing" | tr '\n' ' '). The other files are in $1, so another run fetches only these."
+        mv "$work/missing" "$work/downloads"
+        echo "$(wc -l < "$work/downloads" | tr -d ' ') files are missing. The next try is in $pause seconds."
+        sleep "$pause"
+        first='' speed=$((speed / 2)) pause=$((pause < 240 ? pause * 2 : 240))
+    done
+}
+
 write_test_fonts() { # DIR
     table
     cache=${XDG_CACHE_HOME:-$HOME/.cache}/vtium/test-fonts
-    mkdir -p "$cache"
+    mkdir -p "$cache/archives"
     empty "$1"
-    while IFS='	' read -r file bytes sum license url; do
-        # Another file in the cache is an older one, so it is fetched again.
-        if [ ! -f "$cache/$file" ] || [ "$(sha256 "$cache/$file")" != "$sum" ]; then
-            echo "Fetching $url"
-            part=$cache/$file.$$.part
-            # A server can hand out one connection that crawls, and the next
-            # one is fast. So curl gives up a connection that stays under
-            # 100 kB/s for 30 seconds, and --retry opens another.
-            curl -fsSL --retry 5 --speed-limit 100000 --speed-time 30 --connect-timeout 30 --max-time 1800 \
-                --proto '=https' --proto-redir '=https' -o "$part" "$url" < /dev/null ||
-                { rm -f "$part"; die "curl cannot fetch $file from $url"; }
-            mv "$part" "$cache/$file"
-        fi
-        pinned "$cache/$file" "$bytes" "$sum" "$pins"
+    awk -F '\t' -v OFS='\t' '
+        { path = $1; bytes = $2; sum = $3 }
+        $6 != "-" { path = $5; sub(/.*\//, "archives/", path); bytes = $7; sum = $8 }
+        !seen[path, bytes, sum, $5]++ { print path, bytes, sum, $5 }
+    ' "$work/rows" > "$work/downloads"
+    fetch "$cache"
+    while IFS='	' read -r file bytes sum _ url member _; do
+        [ "$member" != - ] || continue
+        archive=$cache/archives/${url##*/}
+        part=$cache/$file.$$.part
+        unzip -p "$archive" "$member" > "$part" < /dev/null || die "unzip cannot take $member out of $archive"
+        pinned "$part" "$bytes" "$sum" "$pins"
+        mv "$part" "$cache/$file"
     done < "$work/rows"
     # Only a run that got every file writes into the folder.
-    while IFS='	' read -r file bytes sum license url; do
+    while IFS='	' read -r file _; do
         install -m 644 "$cache/$file" "$1/$file"
     done < "$work/rows"
     install -m 644 test-fonts/NOTICES.txt "$pins" test-fonts/licenses/* "$1/"
@@ -218,7 +286,7 @@ check_test_fonts() { # DIR
     table
     { cut -f 1 "$work/rows"; cat "$work/beside"; } > "$work/expected"
     sealed "$1"
-    while IFS='	' read -r file bytes sum license url; do
+    while IFS='	' read -r file bytes sum _; do
         pinned "$1/$file" "$bytes" "$sum" "$pins"
     done < "$work/rows"
     for file in test-fonts/NOTICES.txt "$pins" test-fonts/licenses/*; do

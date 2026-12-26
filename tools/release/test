@@ -1,7 +1,8 @@
 #!/bin/sh
-# Tests tools/release/check and tools/release/files with a repository, keys
-# and programs of its own. It reads none of the user's git configuration,
-# builds no font and uses no network.
+# Tests tools/release/check, tools/release/files and the step of
+# release-vendor.yml that attaches the files, with a repository, keys and
+# programs of its own. It reads none of the user's git configuration, builds
+# no font and uses no network.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
@@ -9,6 +10,8 @@ trap 'rm -rf "$work"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 export XDG_CACHE_HOME="$work/cache" GH_REPO=example/fonts VERSION=1.0.0
+# One try for each file, unless a test gives more time.
+export PATIENCE=0
 unset GITHUB_ACTIONS RELEASE_DIR
 
 passes() { # CASE COMMAND...
@@ -43,6 +46,10 @@ printf 'bold' > cullet-mono/CulletMono-Bold
 for face in Regular Bold; do
     printf 'face\tCulletMono-%s.ttf\t%s\t%s\tfontforge\n' "$face" "$(wc -c < cullet-mono/CulletMono-$face | tr -d ' ')" "$(sum cullet-mono/CulletMono-$face)"
 done > cullet-mono/pins.tsv
+{
+    printf 'run\timage test\n'
+    awk '{ print "face\t" $2 "\t" $3 "\t2\t" $4 }' cullet-mono/pins.tsv
+} > cullet-mono/build.tsv
 cat > Makefile <<'EOF'
 out = target/cullet-mono
 faces:
@@ -50,18 +57,28 @@ faces:
 	cp cullet-mono/CulletMono-Regular $(out)/CulletMono-Regular.ttf
 	cp cullet-mono/CulletMono-Bold $(out)/CulletMono-Bold.ttf
 	cp -R cullet-mono/notices $(out)/notices
-	printf 'run\timage test\n' > $(out)/build.tsv
-	awk '{ print "face\t" $$2 "\t" $$3 "\t2\t" $$4 }' cullet-mono/pins.tsv >> $(out)/build.tsv
+	cat cullet-mono/build.tsv $(wildcard cullet-mono/another-record) > $(out)/build.tsv
 EOF
 echo ofl > test-fonts/licenses/OFL-1.1.txt
-printf 'a.ttf\nb.zip\n' > test-fonts/NOTICES.txt
+printf 'a.ttf\nb.zip\nface.ttf\n' > test-fonts/NOTICES.txt
 mkdir "$work/sites"
 printf 'font a' > "$work/sites/a.ttf"
 printf 'archive b' > "$work/sites/b.zip"
-row() { # FILE SHA256
-    printf '%s\t%s\t%s\tOFL-1.1\thttps://example.com/%s\n' "$1" "$(wc -c < "$work/sites/$1" | tr -d ' ')" "$2" "$1"
+mkdir "$work/zip" "$work/zip/the fonts (all)"
+printf 'one face' > "$work/zip/the fonts (all)/face.ttf"
+printf 'under another license' > "$work/zip/other.ttf"
+(cd "$work/zip" && zip -qr "$work/sites/pack.zip" .)
+zip_sum=$(sum "$work/sites/pack.zip") member_sum=$(sum "$work/zip/the fonts (all)/face.ttf")
+row() { # FILE
+    printf '%s\t%s\t%s\tOFL-1.1\thttps://example.com/%s\t-\t-\t-\n' "$1" "$(wc -c < "$work/sites/$1" | tr -d ' ')" "$(sum "$work/sites/$1")" "$1"
 }
-{ echo '# comment'; row a.ttf "$(sum "$work/sites/a.ttf")"; row b.zip "$(sum "$work/sites/b.zip")"; } > test-fonts/pins.tsv
+{
+    echo '# comment'
+    row a.ttf
+    row b.zip
+    printf 'face.ttf\t8\t%s\tOFL-1.1\thttps://example.com/pack.zip\tthe fonts (all)/face.ttf\t%s\t%s\n' \
+        "$member_sum" "$(wc -c < "$work/sites/pack.zip" | tr -d ' ')" "$zip_sum"
+} > test-fonts/pins.tsv
 git add .
 git commit -q -m fonts
 good=$(git rev-parse HEAD)
@@ -125,8 +142,10 @@ defect() { # makes $work/bad a copy of the good files
     tar -xzf "$work/bad/cullet-mono-1.0.0.tar.gz" -C "$work/pack"
     pack=$work/pack/cullet-mono-1.0.0
 }
-repack() {
-    tar -czf "$work/bad/cullet-mono-1.0.0.tar.gz" -C "$work/pack" cullet-mono-1.0.0
+# Packs as the script does, so that an archive differs only in its defect.
+repack() { # [TAR-OPTION...]
+    tar -C "$work/pack" --format=ustar --sort=name --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
+        --mtime="@$(git show -s --format=%ct HEAD)" "$@" -c cullet-mono-1.0.0 | gzip -9n > "$work/bad/cullet-mono-1.0.0.tar.gz"
     seal "$work/bad"
 }
 bad() { "$files" check cullet-mono "$work/bad"; }
@@ -135,18 +154,33 @@ defect; printf 'regulaR' > "$work/bad/CulletMono-Regular.ttf"
 refuses "an altered face" "differs from its SHA-256 in SHA256SUMS" bad
 seal "$work/bad"
 refuses "an altered face that SHA256SUMS lists" "cullet-mono/pins.tsv pins $(sum cullet-mono/CulletMono-Regular)" bad
+defect; repack
+passes "the archive packed again" bad
 defect; printf 'bolD' > "$pack/CulletMono-Bold.ttf"; repack
-refuses "an altered face in the archive" "cullet-mono/pins.tsv pins $(sum cullet-mono/CulletMono-Bold)" bad
+refuses "an altered face in the archive" "CulletMono-Bold.ttf differ" bad
 defect; rm "$pack/notices/icons-LICENSE.txt"; repack
-refuses "a missing notice" "does not hold the files it should (< is missing, > is extra): < ./cullet-mono-1.0.0/notices/icons-LICENSE.txt" bad
+refuses "a missing notice" "Only in pack/cullet-mono-1.0.0/notices: icons-LICENSE.txt" bad
 defect; echo other > "$pack/notices/icons-LICENSE.txt"; repack
-refuses "an altered notice" "A notice in cullet-mono-1.0.0.tar.gz differs" bad
+refuses "an altered notice" "icons-LICENSE.txt differ" bad
 defect; echo other > "$pack/OFL-1.1.txt"; repack
-refuses "an altered license" "OFL-1.1.txt in cullet-mono-1.0.0.tar.gz differs" bad
-defect; sed -i 's/^run.*/run\thost/' "$pack/build.tsv"; repack
-refuses "faces that were built outside the image" "were built in the image" bad
-defect; sed -i '/Bold/d' "$pack/build.tsv"; repack
-refuses "a build record that lacks a face" "build.tsv does not name CulletMono-Bold.ttf" bad
+refuses "an altered license" "OFL-1.1.txt differ" bad
+defect; echo extra >> "$pack/build.tsv"; repack
+refuses "an extra line in the build record" "build.tsv differ" bad
+defect; echo extra > "$pack/extra"; repack
+refuses "an extra file in the archive" "Only in found/cullet-mono-1.0.0: extra" bad
+defect; mkdir "$pack/empty"; repack
+refuses "an extra empty folder in the archive" "Only in found/cullet-mono-1.0.0: empty" bad
+defect; repack --mode='a+x'
+refuses "another file mode in the archive" "a mode, a date, an owner or the order differs" bad
+defect; repack --mtime=@0
+refuses "another date in the archive" "a mode, a date, an owner or the order differs" bad
+defect; echo extra >> "$work/bad/cullet-mono-1.0.0.tar.gz"; seal "$work/bad"
+refuses "an archive with bytes after its end" "cullet-mono-1.0.0.tar.gz is damaged" bad
+defect; echo other >> "$work/bad/CulletMono-NOTICES.txt"; seal "$work/bad"
+refuses "an altered text of the notices" "CulletMono-NOTICES.txt differs from the notices" bad
+defect; rm "$work/bad/CulletMono-NOTICES.txt"; seal "$work/bad"
+refuses "no text of the notices" "< CulletMono-NOTICES.txt" bad
+passes "the text of the notices holds each license" grep -qx icons "$work/first/CulletMono-NOTICES.txt"
 defect; git archive --prefix=cullet-mono-1.0.0-source/ side | gzip > "$work/bad/cullet-mono-1.0.0-source.tar.gz"; seal "$work/bad"
 refuses "the source of another commit" "is not the source of the commit $newest" bad
 defect; rm "$work/bad/CulletMono-Bold.ttf"; seal "$work/bad"
@@ -168,21 +202,44 @@ git commit -q -m "a notice is gone"
 passes "files without a notice that NOTICES.txt names" "$files" write cullet-mono "$work/gone"
 refuses "a notice that the repository lacks" "NOTICES.txt names icons-LICENSE.txt" "$files" check cullet-mono "$work/gone"
 git switch -q main
+git switch -q -c record
+echo 'run	host' > cullet-mono/another-record
+git add cullet-mono/another-record
+git commit -q -m "a build that writes another record"
+refuses "a build with another record" "(< is the file, > is the build): > run	host" "$files" write cullet-mono "$work/record"
+git switch -q main
 
 # --- The test fonts, from a curl that reads $work/sites
 
 mkdir "$work/bin"
+# It crawls as often as the lines of $work/crawls say, and gives up each time
+# as curl does. A site has no file that $work/dead names.
 cat > "$work/bin/curl" <<EOF
 #!/bin/sh
 while [ \$# -gt 1 ]; do [ "\$1" != -o ] || out=\$2; shift; done
-cp "$work/sites/\$(basename "\$1")" "\$out"
+file=\$(basename "\$1")
+echo "\$file" >> "$work/asked"
+if [ -s "$work/crawls" ]; then
+    sed -i 1d "$work/crawls"
+    printf half > "\$out"
+    printf 200
+    exit 28
+fi
+if grep -qxF "\$file" "$work/dead"; then printf 404; exit 22; fi
+cp "$work/sites/\$file" "\$out" && printf 200
+EOF
+: > "$work/crawls"; : > "$work/dead"
+cat > "$work/bin/sleep" <<EOF
+#!/bin/sh
+echo "\$1" >> "$work/slept"
 EOF
 # A gh whose release is the folder $work/published, and which has an
 # attestation for each file that $work/attested names, from one tag and commit.
 cat > "$work/bin/gh" <<EOF
 #!/bin/sh
 case "\$1 \$2" in
-    'release view') cat "$work/prerelease" ;;
+    'release view') case "\$*" in *isDraft*) echo true ;; *) cat "$work/prerelease" ;; esac ;;
+    'release upload') echo "\$*" >> "$work/uploads" ;;
     'release download') cp "$work/published/"* "\$5" ;;
     'attestation verify')
         case "\$*" in
@@ -193,7 +250,7 @@ case "\$1 \$2" in
     *) exit 1 ;;
 esac
 EOF
-chmod +x "$work/bin/curl" "$work/bin/gh"
+chmod +x "$work/bin/curl" "$work/bin/gh" "$work/bin/sleep"
 PATH=$work/bin:$PATH
 
 fonts=$work/fonts
@@ -208,9 +265,31 @@ refuses "an altered font" "test-fonts/pins.tsv pins" "$files" check test-fonts "
 passes "the fonts again" write
 echo other > "$fonts/OFL-1.1.txt"; seal "$fonts"
 refuses "an altered license text" "OFL-1.1.txt differs" "$files" check test-fonts "$fonts"
+passes "the member of an archive" write
+passes "it is the pinned member" cmp "$fonts/face.ttf" "$work/zip/the fonts (all)/face.ttf"
+passes "nothing else of the archive is there" test ! -e "$fonts/pack.zip" -a ! -e "$fonts/other.ttf"
+
 mv "$work/sites/a.ttf" "$work/a.ttf"
-refuses "a site that does not answer" "curl cannot fetch a.ttf" write
+refuses "a site that does not answer" "curl cannot fetch these: https://example.com/a.ttf ." write
 mv "$work/a.ttf" "$work/sites/a.ttf"
+: > "$work/asked"
+passes "another run" "$files" write test-fonts "$fonts"
+echo a.ttf | passes "it fetches only the file that is missing" diff - "$work/asked"
+printf '1\n2\n3\n4\n5\n' > "$work/crawls"
+: > "$work/asked"; : > "$work/slept"
+rm -rf "$work/cache"
+passes "a site that crawls five times" env PATIENCE=600 "$files" write test-fonts "$fonts"
+printf '30\n60\n' | passes "it pauses longer before each round" diff - "$work/slept"
+printf 'a.ttf\nb.zip\npack.zip\na.ttf\nb.zip\npack.zip\na.ttf\nb.zip\n' |
+    passes "a round asks only for what is missing" diff - "$work/asked"
+echo a.ttf > "$work/dead"
+rm -rf "$work/cache"
+refuses "a file that its site no longer has" "The site has no file at https://example.com/a.ttf (HTTP 404)" env PATIENCE=600 "$files" write test-fonts "$fonts"
+: > "$work/dead"
+printf 'font A' > "$work/sites/a.ttf"
+refuses "a font that its site changed" "test-fonts/pins.tsv pins" write
+passes "the cache does not keep it" test ! -e "$work/cache/vtium/test-fonts/a.ttf"
+printf 'font a' > "$work/sites/a.ttf"
 
 cp test-fonts/pins.tsv "$work/pins"
 plant() { sed "$1" "$work/pins" > test-fonts/pins.tsv; }
@@ -222,7 +301,7 @@ refuses "a wrong size in the table" "pins 7" write
 plant 's/^a.ttf	6/a.ttf	six/'
 refuses "a size that is not a number" "the size six is not a number" "$files" table
 plant 's/	OFL-1.1//'
-refuses "a row that lacks a field" "it has 4 fields, not 5" "$files" table
+refuses "a row that lacks a field" "it has 7 fields, not 8" "$files" table
 plant '/^#/!d'
 refuses "a table with no rows" "has no rows" "$files" table
 plant 's/^b.zip/A.ttf/'
@@ -239,6 +318,20 @@ plant 's/^b.zip/c.zip/'
 refuses "a font with no notice" "has no entry for c.zip" "$files" table
 plant 's/^b.zip/OFL-1.1.txt/'
 refuses "a font with the name of a license" "the name of another file of the release" "$files" table
+plant "s/$zip_sum/$other/"
+refuses "a wrong hash of an archive" "pins $other" write
+plant "s/$member_sum/$other/"
+refuses "a wrong hash of a member" "pins $other" write
+plant 's/(all)/(some)/'
+refuses "a member that the archive lacks" "unzip cannot take the fonts (some)/face.ttf out of" write
+plant 's/	[0-9]*	'"$zip_sum"'/	-	-/'
+refuses "a member of an archive with no pin" "the size - of the archive of face.ttf is not a number" "$files" table
+plant "s/$zip_sum/-/"
+refuses "a member of an archive with no hash" "- is not a SHA-256" "$files" table
+plant 's/pack.zip/pack.tar/'
+refuses "a member of another kind of archive" "is not a .zip file" "$files" table
+plant 's/the fonts (all)/*/'
+refuses "a member that is a pattern" "unzip cannot take a member named */face.ttf" "$files" table
 cp "$work/pins" test-fonts/pins.tsv
 
 # --- The files that a release carries
@@ -273,3 +366,21 @@ echo "test-fonts-v1 --source-digest $good" > "$work/source"
 refuses "test fonts that GitHub can show as the latest release" "is not a pre-release" published test-fonts-v1 "$good"
 echo true > "$work/prerelease"
 passes "a release of the test fonts" published test-fonts-v1 "$good"
+
+# --- The step of the workflow that attaches the files
+
+job=$(awk '/^  attach:/ { on = 1; next } /^  [a-z]/ { on = 0 } on' "$here/../../.github/workflows/release-vendor.yml")
+passes "the job that attaches the files knows main's history" grep -q 'fetch-depth: 0' <<EOF
+$job
+EOF
+echo 'set -eo pipefail' > "$work/attach"
+echo "$job" | awk 'on { print substr($0, 11) } /^        run: \|/ { on = 1 }' >> "$work/attach"
+cp -R "$work/published" "$work/clone/release"
+attach() { (cd "$work/clone" && env TAG=test-fonts-v1 GITHUB_SHA="$good" bash "$work/attach"); }
+sign maintainer test-fonts-v1 "$good"
+passes "files for a tag that is still the same" attach
+passes "they are attached" grep -q 'release upload test-fonts-v1' "$work/uploads"
+rm "$work/uploads"
+sign maintainer test-fonts-v1 "$newest"
+refuses "files for a tag that moved during the build" "does not name the commit $good" attach
+passes "nothing is attached" test ! -e "$work/uploads"
