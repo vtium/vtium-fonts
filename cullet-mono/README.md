@@ -22,7 +22,7 @@ The build takes about 25 seconds, once the image is there. It writes into `targe
 |---|---|
 | `CulletMono-Regular.ttf`, `CulletMono-Bold.ttf` | the two faces |
 | `notices/` | `NOTICES.txt` and the license texts it names, copied from `notices/` here |
-| `build.tsv` | the FontForge and patcher versions, where FontForge ran (`host`, or the runtime and the image's tag), the date written into each face, and each face's size, character count and SHA-256 |
+| `build.tsv` | the FontForge and patcher versions, where FontForge ran (`host`, or `image` and the image's tag), the date written into each face, and each face's size, character count and SHA-256 |
 | `logs/` | the patcher's output for each face |
 | `.cullet-mono-build` | a marker that says the build writes this folder |
 

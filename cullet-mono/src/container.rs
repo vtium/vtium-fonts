@@ -69,15 +69,14 @@ pub enum Run {
 }
 
 impl Run {
-    /// How `build.tsv` names where the build ran.
+    /// How `build.tsv` names where the build ran. It names the image and not
+    /// the runtime, because the image decides the faces' bytes. So builds of
+    /// one commit in the image write the same `build.tsv` on every machine,
+    /// and a release holds that file.
     pub fn record(&self) -> String {
         match self {
             Run::Host => "host".into(),
-            Run::Container(rt) => format!(
-                "{} {}",
-                if rt.podman { "podman" } else { "docker" },
-                recipe::IMAGE_TAG
-            ),
+            Run::Container(_) => format!("image {}", recipe::IMAGE_TAG),
         }
     }
 }
@@ -314,6 +313,21 @@ mod tests {
                 "#!/bin/sh\n[ \"$1\" = --version ] && {{ echo '{name} version 1'; exit 0; }}\nexit {status}\n"
             ),
         );
+    }
+
+    #[test]
+    fn docker_and_podman_leave_the_same_record() {
+        let record = |program: &str, podman| {
+            Run::Container(Runtime {
+                program: program.into(),
+                podman,
+            })
+            .record()
+        };
+        let docker = record("/usr/bin/docker", false);
+        assert_eq!(docker, record("/usr/bin/podman", true));
+        assert_eq!(docker, format!("image {}", recipe::IMAGE_TAG));
+        assert_eq!(Run::Host.record(), "host");
     }
 
     #[test]
