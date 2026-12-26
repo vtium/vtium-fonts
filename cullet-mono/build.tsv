@@ -1,0 +1,9 @@
+# The Cullet Mono build that wrote this folder: cullet-mono/README.md explains it.
+fontforge	20251009
+run	image localhost/vtium-cullet-mono:arch-2026.11.20-fontforge-20251009-5
+source_date_epoch	1745518876
+source	terminus-ttf-4.49.3.zip	0ead921d98d99a4590ffe6cd66dc037fc0a2ceea1c735d866ba73fe058257577	https://files.ax86.net/terminus-ttf/files/4.49.3/terminus-ttf-4.49.3.zip
+source	FontPatcher.zip	a8f11e511ed7c69e96680858c06b50a643ea7752e26d5cd13dd5e5cc53ab1760	https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/FontPatcher.zip
+face	CulletMono-Regular.ttf	2618160	11648	3d1673cd2735315db087d451a97f6a99bb6ed92af4721f3e99feef7cad042cb3
+face	CulletMono-Bold.ttf	2619016	11648	3879e6b49972c71fb4ef7ee30ac9f0442879bfc29e18aee94096aedf2cb23ee2
+patcher	Nerd Fonts Patcher v3.4.0 (4.20.3) (ff 20251009)

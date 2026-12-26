@@ -1,0 +1,195 @@
+name: Release files
+
+# The files of a release: Cullet Mono, or the copies of the fonts that vtium's
+# tests fetch. The workflow has the name of vtium's own, so a package checks
+# every release in the same way:
+# gh attestation verify ... --signer-workflow <repository>/.github/workflows/release-vendor.yml
+#
+# Without draft, a run is a rehearsal. It makes the files of the branch it
+# starts on, checks them, and keeps them as an artifact of the run. It
+# publishes and attests nothing.
+#
+# With draft, a run starts on a tag that the maintainer signed and that has a
+# draft release. It also attests the files and attaches them to the draft.
+# The maintainer publishes the draft, and the job `published` then checks the
+# release. docs/releasing.md has the steps.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: What a rehearsal makes. With draft, the tag decides
+        type: choice
+        options: [cullet-mono, test-fonts]
+        default: cullet-mono
+      draft:
+        description: Attach the files to the draft release of the tag that this run starts on
+        type: boolean
+        default: false
+  release:
+    types: [published]
+
+permissions: {}
+
+# Two runs on one tag would replace each other's files.
+concurrency:
+  group: release-files-${{ inputs.draft && github.ref_name || github.run_id }}
+
+defaults:
+  run:
+    # With this line, a step fails when a command before a pipe fails.
+    shell: bash
+
+env:
+  TAG: ${{ inputs.draft && github.ref_name || github.event.release.tag_name }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  tag:
+    name: check the tag
+    if: inputs.draft
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          [ "$GITHUB_REF_TYPE" = tag ] || { echo "::error::A run with draft starts on a tag, and $TAG is a $GITHUB_REF_TYPE."; exit 1; }
+          tools/release/check tag "$TAG" "$GITHUB_SHA"
+
+  # GitHub shows a draft only to a token that may write, so this job has one
+  # and runs no code of the repository.
+  draft:
+    name: check the draft
+    needs: tag
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] ||
+            { echo "::error::$TAG has no draft release. docs/releasing.md says how to save one."; exit 1; }
+
+  # Everything that builds or fetches a font runs here, with a token that can
+  # only read.
+  files:
+    name: make the files and check them
+    needs: draft
+    # A rehearsal skips the two jobs above.
+    if: github.event_name == 'workflow_dispatch' && !failure() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      RELEASE: ${{ inputs.draft && github.ref_name || inputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The fonts that an earlier run fetched for the same table, so a run
+      # that a slow site stopped does not start from nothing. The script
+      # checks the SHA-256 of each one again, so the cache cannot change
+      # what a release holds.
+      - id: fetched
+        if: startsWith(env.RELEASE, 'test-fonts')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/vtium/test-fonts
+          key: test-fonts-${{ hashFiles('test-fonts/pins.tsv') }}
+          restore-keys: test-fonts-${{ hashFiles('test-fonts/pins.tsv') }}-part-
+      # tools/release/files keeps trying to fetch for 40 minutes, which fits
+      # into this job's time limit.
+      - run: |
+          export RELEASE_DIR=$RUNNER_TEMP/release
+          case $RELEASE in
+            cullet-mono*)
+              if [ -n "$TAG" ]; then export VERSION=${TAG#cullet-mono-v}; fi
+              make release-files
+              make release-files-check ;;
+            test-fonts*)
+              make test-fonts-files
+              make test-fonts-check ;;
+            *) echo "::error::No release is named $RELEASE."; exit 1 ;;
+          esac
+      # A cache never changes once it is saved, so a run that did not get
+      # every file saves what it has under a key of its own.
+      - if: always() && startsWith(env.RELEASE, 'test-fonts') && steps.fetched.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/vtium/test-fonts
+          key: test-fonts-${{ hashFiles('test-fonts/pins.tsv') }}${{ job.status != 'success' && format('-part-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vtium-fonts-release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+
+  attest:
+    name: attest the files
+    if: inputs.draft && !failure() && !cancelled()
+    needs: [tag, draft, files]
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vtium-fonts-release
+          path: release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*
+
+  # Of the repository's code, this job runs only tools/release/check from the
+  # signed tag. A draft's files can be read back only with a token that may
+  # write.
+  attach:
+    name: attach the files to the draft
+    needs: attest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vtium-fonts-release
+          path: release
+      # During the build, the tag may have moved and the draft may have been
+      # published. --clobber replaces the files of an earlier run.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/release/check tag "$TAG" "$GITHUB_SHA"
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] ||
+            { echo "::error::$TAG is no longer a draft."; exit 1; }
+          gh release upload "$TAG" --clobber release/*
+          tools/release/check files "$TAG" "$GITHUB_SHA"
+
+  published:
+    name: check the published release
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools/release/check tag "$TAG" "$GITHUB_SHA"
+          tools/release/check files "$TAG" "$GITHUB_SHA"

@@ -135,7 +135,8 @@ pub const SEGMENTED_DIGITS: std::ops::RangeInclusive<u32> = 0x1FBF0..=0x1FBF9;
 /// every other segmented digit lies inside that box.
 pub const EIGHT: u32 = 0x38;
 
-/// The Font Logos icons' code points, which no face may map.
+/// Code points that no face may map: the Font Logos icons, which the 3.4.0
+/// patcher puts at U+F300 to U+F381, and the four after them.
 pub const FONT_LOGOS: std::ops::RangeInclusive<u32> = 0xF300..=0xF385;
 
 /// The word the checks treat as reserved. The maintainer reads the bare

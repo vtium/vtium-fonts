@@ -523,7 +523,7 @@ pub fn run(out: &Path, cache: &Path, mode: Mode) -> Result<(), Vec<String>> {
     let patcher = patcher.join("font-patcher");
 
     let mut record = format!(
-        "# The Cullet Mono build that wrote this folder: tools/cullet-mono/README.md explains it.\n\
+        "# The Cullet Mono build that wrote this folder: cullet-mono/README.md explains it.\n\
          fontforge\t{fontforge}\n\
          run\t{}\n\
          source_date_epoch\t{}\n",

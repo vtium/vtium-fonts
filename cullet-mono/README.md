@@ -22,7 +22,7 @@ The build takes about 25 seconds, once the image is there. It writes into `targe
 |---|---|
 | `CulletMono-Regular.ttf`, `CulletMono-Bold.ttf` | the two faces |
 | `notices/` | `NOTICES.txt` and the license texts it names, copied from `notices/` here |
-| `build.tsv` | the FontForge and patcher versions, where FontForge ran (`host`, or the runtime and the image's tag), the date written into each face, and each face's size, character count and SHA-256 |
+| `build.tsv` | the FontForge and patcher versions, where FontForge ran (`host`, or `image` and the image's tag), the date written into each face, and each face's size, character count and SHA-256 |
 | `logs/` | the patcher's output for each face |
 | `.cullet-mono-build` | a marker that says the build writes this folder |
 
@@ -90,7 +90,7 @@ The build stops on a source whose size or SHA-256 differs from its pin, and remo
 - The family name is "Cullet Mono", and the style and full name are the face's own.
 - The copyright notice is Terminus (TTF)'s, and the description is the one above.
 - The word "Terminus", in any letter case, appears only in the copyright notice, the description and the license strings of the `name` table. Any other name, or any other table, that holds the word fails the build.
-- Each face maps 11,648 characters, and none of them lies in U+F300 to U+F385, the Font Logos icons.
+- Each face maps 11,648 characters, and none of them is a Font Logos icon. The patcher puts those at U+F300 to U+F381, and the check covers U+F300 to U+F385.
 - Each face maps the ten segmented digits. Each is as wide as the face's eight, U+0038, and lies inside the eight's box, and the segmented eight has exactly the eight's box, so the digits sit on the figures' baseline with their height.
 - The patcher reports adding exactly the glyph sets that `NOTICES.txt` lists.
 - Each license file in `notices/` that comes from a source archive still matches the archive's copy.
@@ -115,7 +115,7 @@ Two builds from the same sources with the same FontForge give the same bytes. Fo
 - The patcher is a Python program. The build sets `PYTHONHASHSEED=0`, so that the order of any set of strings it walks is the same in every run.
 - FontForge runs your own Python scripts and plugins, and reads your preferences. The build starts FontForge with `-skippyfile` and `-skippyplug`, in an environment that holds only `PATH`, the C locale and the variables above. Its home folder lies inside the work folder, so nothing in your own setup reaches the build.
 
-Another version of FontForge may give other bytes, and so may the same version built against another C library. The build then fails on the SHA-256 check, and the message names the FontForge version that `pins.tsv` was made with. To move to a new FontForge or a new source, change `pins.tsv` in a commit of its own that lists each value that moved. Move the image's pins in `Containerfile` and `src/recipe.rs` in the same commit.
+Another version of FontForge may give other bytes, and so may the same version built against another C library. The build then fails on the SHA-256 check, and the message names the FontForge version that `pins.tsv` was made with. To move to a new FontForge or a new source, change `pins.tsv` in a commit of its own that lists each value that moved. Move the image's pins in `Containerfile` and `src/recipe.rs` in the same commit. Then build in the image and copy `target/cullet-mono/build.tsv` over the `build.tsv` here.
 
 ## pins.tsv
 
@@ -138,6 +138,7 @@ Another version of FontForge may give other bytes, and so may the same version b
 | Path | What it is |
 |---|---|
 | `pins.tsv` | the pinned sources and the expected faces |
+| `build.tsv` | the record that a build in the image writes, which `make release-files` compares with its own |
 | `Containerfile` | the pinned image that runs FontForge and Python |
 | `notices/` | the notices and license texts that go beside the faces |
 | `src/recipe.rs` | the patcher's options, the faces' names, and what the checks expect |

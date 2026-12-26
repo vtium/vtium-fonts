@@ -20,14 +20,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: make test
 
-  # Builds both faces from nothing, and fails unless each has the SHA-256
-  # that cullet-mono/pins.tsv pins.
+  # Builds both faces from nothing, as a release does, and fails unless each
+  # has the SHA-256 that cullet-mono/pins.tsv pins.
   faces:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - run: make faces RUN=container
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make release-files
+      - run: make release-files-check

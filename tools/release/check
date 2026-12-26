@@ -1,0 +1,75 @@
+#!/bin/sh
+# What has to hold before a release, and after it.
+#
+#   check tag TAG COMMIT      the maintainer signed TAG, and it releases COMMIT
+#   check files TAG COMMIT    the release of TAG, a draft or published, carries
+#                             the files its SHA256SUMS lists, each attested
+#
+# A tag names what it releases and its version, as in cullet-mono-v1.0.0. The
+# folder of that name holds the version in its file VERSION. allowed_signers,
+# beside this script, holds the maintainer's public key, the one that
+# vtium-tools and the package repositories check tags against.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+
+die() {
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then echo "::error::$*"; else echo "check: $*" >&2; fi
+    exit 1
+}
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Reads the tag and main from origin again, so a tag that moved after the
+# workflow started fails.
+tag() { # TAG COMMIT
+    git fetch --quiet --no-tags origin "+refs/tags/$1:refs/release-check/tag" "+refs/heads/main:refs/release-check/main" ||
+        die "origin has no tag $1"
+    [ "$(git cat-file -t refs/release-check/tag)" = tag ] || die "The tag $1 is not an annotated tag, so nobody signed it"
+    git -c gpg.ssh.allowedSignersFile="$here/allowed_signers" -c gpg.minTrustLevel=fully \
+        verify-tag refs/release-check/tag || die "The maintainer's key did not sign the tag $1"
+    # The signature covers the name inside the tag, and not the ref's name.
+    [ "$(git for-each-ref --format='%(tag)' refs/release-check/tag)" = "$1" ] || die "The tag $1 holds a tag of another name"
+    [ "$(git rev-parse 'refs/release-check/tag^{commit}')" = "$2" ] || die "The tag $1 does not name the commit $2"
+    git merge-base --is-ancestor "$2" refs/release-check/main || die "The commit $2 is not on main"
+    name=${1%-v*}
+    version=$(git show "$2:$name/VERSION" 2> /dev/null) || die "The tag $1 names no release: the commit has no file $name/VERSION"
+    [ "$1" = "$name-v$version" ] || die "The tag $1 does not match the version $version in $name/VERSION"
+    echo "The maintainer signed $1, which releases commit $2 of main."
+}
+
+# Reads the repository from GH_REPO, and needs gh. gh shows a draft only to a
+# token that may write.
+files() { # TAG COMMIT
+    # GitHub never shows a pre-release as the latest release. So the copies
+    # of the test fonts are one, and people find Cullet Mono instead.
+    case $1 in
+        test-fonts-v*)
+            [ "$(gh release view "$1" --json isPrerelease --jq .isPrerelease)" = true ] ||
+                die "The release $1 is not a pre-release, so GitHub can show it as the latest. Run: gh release edit $1 --prerelease"
+            ;;
+    esac
+    mkdir "$work/files"
+    gh release download "$1" --dir "$work/files" || die "gh cannot download the files of the release $1"
+    cd "$work/files"
+    [ -f SHA256SUMS ] || die "The release $1 has no SHA256SUMS"
+    sed 's/^[0-9a-f]* [ *]//' SHA256SUMS | LC_ALL=C sort > "$work/listed"
+    find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort > "$work/carried"
+    diff "$work/listed" "$work/carried" > "$work/diff" ||
+        die "The release $1 does not carry the files its SHA256SUMS lists (< is missing, > is extra): $(grep '^[<>]' "$work/diff" | tr '\n' ' ')"
+    sha256sum --check --strict --quiet SHA256SUMS || die "A file of the release $1 differs from its SHA256SUMS"
+    for file in *; do
+        gh attestation verify "$file" --repo "$GH_REPO" \
+            --signer-workflow "$GH_REPO/.github/workflows/release-vendor.yml" \
+            --source-ref "refs/tags/$1" --source-digest "$2" --deny-self-hosted-runners > "$work/log" 2>&1 ||
+            { cat "$work/log" >&2; die "$file has no attestation that release-vendor.yml made from the tag $1 at the commit $2"; }
+    done
+    echo "The release $1 carries exactly the files its SHA256SUMS lists, and each has an attestation of the commit $2."
+}
+
+case $*,$# in
+    tag\ *,3) tag "$2" "$3" ;;
+    files\ *,3) files "$2" "$3" ;;
+    *) die "usage: check tag TAG COMMIT | files TAG COMMIT" ;;
+esac
