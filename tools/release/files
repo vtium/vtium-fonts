@@ -195,7 +195,11 @@ write_test_fonts() { # DIR
         if [ ! -f "$cache/$file" ] || [ "$(sha256 "$cache/$file")" != "$sum" ]; then
             echo "Fetching $url"
             part=$cache/$file.$$.part
-            curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 1800 -o "$part" "$url" < /dev/null ||
+            # A server can hand out one connection that crawls, and the next
+            # one is fast. So curl gives up a connection that stays under
+            # 100 kB/s for 30 seconds, and --retry opens another.
+            curl -fsSL --retry 5 --speed-limit 100000 --speed-time 30 --connect-timeout 30 --max-time 1800 \
+                --proto '=https' --proto-redir '=https' -o "$part" "$url" < /dev/null ||
                 { rm -f "$part"; die "curl cannot fetch $file from $url"; }
             mv "$part" "$cache/$file"
         fi
