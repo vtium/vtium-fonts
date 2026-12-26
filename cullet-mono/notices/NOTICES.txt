@@ -110,4 +110,4 @@ License: OFL-1.1, as the rest of Cullet Mono, in terminus-ttf-COPYING.txt.
 Font Logos, left out
 ====================
 
-Cullet Mono leaves out the patcher's Font Logos set, the logos of operating systems and projects at U+F300 to U+F385, because Nerd Fonts' license-audit.md lists it as unlicensed. vtium draws those characters from a Nerd Fonts font that the system has installed, such as Symbols Nerd Font Mono.
+Cullet Mono leaves out the patcher's Font Logos set, the logos of operating systems and projects at U+F300 to U+F381, because Nerd Fonts' license-audit.md lists it as unlicensed. vtium draws those characters from a Nerd Fonts font that the system has installed, such as Symbols Nerd Font Mono.

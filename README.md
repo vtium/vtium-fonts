@@ -6,9 +6,9 @@ The fonts that vtium makes. [vtium](https://github.com/vtium/vtium) is a termina
 |---|---|
 | [Cullet Mono](cullet-mono/README.md) | Terminus as an outline font, with Nerd Fonts' icons and segmented digits. It comes in Regular and Bold. |
 
-vtium installs Cullet Mono itself. For another program, take the font from the [releases](https://github.com/vtium/vtium-fonts/releases), or [build it](#build-it).
+vtium installs Cullet Mono itself. For another program, look for the font among the [releases](https://github.com/vtium/vtium-fonts/releases). When no release of Cullet Mono is listed there, [build it](#build-it).
 
-A release of Cullet Mono holds the two faces, `CulletMono-Regular.ttf` and `CulletMono-Bold.ttf`, as files of their own. The archive `cullet-mono-VERSION.tar.gz` holds both, with their notices, their licenses and a record of the build. The source and `SHA256SUMS`, a list of checksums, are there too. Releases whose tag starts with `test-fonts` hold [copies of other people's fonts](test-fonts/README.md) for vtium's tests.
+A release of Cullet Mono holds the two faces, `CulletMono-Regular.ttf` and `CulletMono-Bold.ttf`, as files of their own. `CulletMono-NOTICES.txt` beside them holds the notices and licenses of the font and its icons. Keep it with the two files when you pass them on. The archive `cullet-mono-VERSION.tar.gz` holds the faces and the notices together, with a record of the build. The source and `SHA256SUMS`, a list of checksums, are there too. Releases whose tag starts with `test-fonts` hold [copies of other people's fonts](test-fonts/README.md) for vtium's tests.
 
 ## Install Cullet Mono
 
@@ -56,4 +56,4 @@ The history before 24 December 2026 comes from vtium's repository, where these f
 
 ## License
 
-The code that builds the fonts is under the [MIT license](LICENSE). Cullet Mono is under the [SIL Open Font License 1.1](LICENSES/OFL-1.1.txt), and its icons are under the licenses in [its notices](cullet-mono/notices/NOTICES.txt). Ship those notices with the font.
+The code that builds the fonts is under the [MIT license](LICENSE). Cullet Mono is under the [SIL Open Font License 1.1](LICENSES/OFL-1.1.txt), and its icons are under the licenses in [its notices](cullet-mono/notices/NOTICES.txt). Ship those notices with the font. A release has them as one text, `CulletMono-NOTICES.txt`.
