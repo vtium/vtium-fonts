@@ -1,0 +1,157 @@
+Test fonts: notices
+
+vtium's tests fetch these files from their authors' sites. This release holds a copy of each, byte for byte as its author published it. pins.tsv gives each file's address, size and SHA-256. This file lists the copyright and license of each one. The license texts it names are beside it.
+
+None of these files is vtium's work, and their authors do not endorse vtium.
+
+
+Fonts under the SIL Open Font License, Version 1.1
+==================================================
+
+The license is in OFL-1.1.txt.
+
+JetBrainsMono-Regular.ttf
+  JetBrains Mono 2.304. https://github.com/JetBrains/JetBrainsMono
+  Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+NotoColorEmoji.ttf
+  Noto Color Emoji 2.051. https://github.com/googlefonts/noto-emoji
+  Copyright 2022 Google Inc.
+
+NotoSansArabic-Regular.ttf
+  Noto Sans Arabic 2.012.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
+
+NotoSansBengali-Regular.ttf
+  Noto Sans Bengali 2.003.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/bengali)
+
+NotoSansDevanagari-Regular.ttf
+  Noto Sans Devanagari 2.006.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)
+
+NotoSansEthiopic-Regular.ttf
+  Noto Sans Ethiopic 2.102.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/ethiopic)
+
+NotoSansGeorgian-Regular.ttf
+  Noto Sans Georgian 2.005.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/georgian)
+
+NotoSansGujarati-Regular.ttf
+  Noto Sans Gujarati 2.106.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/gujarati)
+
+NotoSansGurmukhi-Regular.ttf
+  Noto Sans Gurmukhi 2.004.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/gurmukhi)
+
+NotoSansHebrew-Regular.ttf
+  Noto Sans Hebrew 3.001.
+  Copyright 2024 The Noto Project Authors (https://github.com/notofonts/hebrew)
+
+NotoSansKannada-Regular.ttf
+  Noto Sans Kannada 2.005.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/kannada)
+
+NotoSansLao-Regular.ttf
+  Noto Sans Lao 2.003.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/lao)
+
+NotoSansMalayalam-Regular.ttf
+  Noto Sans Malayalam 2.104.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/malayalam)
+
+NotoSansMono-Regular.ttf
+  Noto Sans Mono 2.014.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+
+NotoSansOriya-Regular.ttf
+  Noto Sans Oriya 2.006.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/oriya)
+
+NotoSansSinhala-Regular.ttf
+  Noto Sans Sinhala 2.006.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/sinhala)
+
+NotoSansTamil-Regular.ttf
+  Noto Sans Tamil 2.004.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/tamil)
+
+NotoSansTelugu-Regular.ttf
+  Noto Sans Telugu 2.005.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/telugu)
+
+NotoSansThai-Regular.ttf
+NotoSansThai-v2.002.zip
+  Noto Sans Thai 2.002: one face, and the archive of the whole release.
+  Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai)
+
+NotoSansCJKjp-Regular.otf
+NotoSansCJKkr-Regular.otf
+NotoSansCJKsc-Regular.otf
+NotoSansCJKtc-Regular.otf
+  Noto Sans CJK 2.004. https://github.com/notofonts/noto-cjk
+  © 2014-2021 Adobe (http://www.adobe.com/).
+
+PkgTTF-IosevkaTerm-34.9.1.zip
+  Iosevka Term 34.9.1, every face. https://github.com/be5invis/Iosevka
+  Copyright (c) 2015-2026, Renzhi Li (aka. Belleve Invis, belleve@typeof.net)
+
+terminus-ttf-4.49.3.zip
+  Terminus (TTF) 4.49.3. https://files.ax86.net/terminus-ttf/
+  Copyright (c) 2010 Dimitar Toshkov Zhekov, with Reserved Font Name "Terminus Font".
+  Copyright (c) 2011-2023 Tilman Blumenbach, with Reserved Font Name "Terminus (TTF)".
+
+Tiny5Mono.bdf
+  Tiny5 Mono 3.000. https://github.com/Gissio/font_Tiny5Mono
+  Copyright 2026 The Tiny5 Mono Project Authors (https://github.com/Gissio/font_Tiny5Mono)
+
+
+Terminus Font 4.49.1
+====================
+
+terminus-font-4.49.1.tar.gz
+  The release's source archive. https://terminus-font.sourceforge.net/
+
+terminus-font-4.49.1-8-any.pkg.tar.zst
+  Arch Linux's package, which Arch Linux builds from that archive. Its build recipe is https://gitlab.archlinux.org/archlinux/packaging/packages/terminus-font/-/tree/4.49.1-8
+
+Copyright (C) 2020 Dimitar Toshkov Zhekov, with Reserved Font Name "Terminus Font".
+
+The font is under the SIL Open Font License, Version 1.1, in OFL-1.1.txt. The archive's configure files and its Python and JavaScript sources are under the GNU General Public License, version 2 or any later version. Version 2 is in GPL-2.0.txt.
+
+
+DejaVu Fonts 2.37
+=================
+
+dejavu-fonts-ttf-2.37.tar.bz2
+  https://dejavu-fonts.github.io/
+
+Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. Bitstream Vera is a trademark of Bitstream, Inc.
+Copyright (c) 2006 by Tavmjong Bah. All Rights Reserved.
+DejaVu's changes are in the public domain.
+
+The archive's own license file is in DejaVu-LICENSE.txt.
+
+
+The Ultimate Oldschool PC Font Pack 2.2
+=======================================
+
+oldschool_pc_font_pack_v2.2_linux.zip
+  https://int10h.org/oldschool-pc-fonts/
+
+(c) 2016-2020 VileR
+
+License: Creative Commons Attribution-ShareAlike 4.0 International, https://creativecommons.org/licenses/by-sa/4.0/, in CC-BY-SA-4.0.txt. The licensor offers the pack as-is and makes no warranties, as section 5 of the license states. This copy is unchanged.
+
+
+Adwaita's default cursor
+========================
+
+adwaita-51.0-default
+  The file Adwaita/cursors/default of adwaita-icon-theme 51.0, a mouse pointer and not a font. https://gitlab.gnome.org/GNOME/adwaita-icon-theme
+
+By the GNOME Project, https://www.gnome.org
+
+License: the GNU LGPL v3 or Creative Commons Attribution-Share Alike 3.0 United States, whichever you choose. This copy is distributed under the Creative Commons license, https://creativecommons.org/licenses/by-sa/3.0/us/, and is unchanged. adwaita-icon-theme's own statement is in Adwaita-COPYING.txt.
